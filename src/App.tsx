@@ -72,6 +72,18 @@ function App() {
       className="h-dvh overflow-hidden rounded-lg flex flex-col"
       style={{ background: "transparent" }}
     >
+      {/* Skip link for keyboard navigation */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-md focus:text-sm focus:font-medium"
+        style={{
+          background: theme.bg.secondary,
+          color: theme.text.primary,
+          border: `1px solid ${theme.border.default}`,
+        }}
+      >
+        Skip to main content
+      </a>
       <div
         className="overflow-hidden flex h-full"
         style={{
@@ -83,7 +95,9 @@ function App() {
         <Sidebar isOpen={sidebarOpen} />
         <div className="flex flex-col flex-1 overflow-hidden relative">
           <Navbar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
-          <TerminalGrid />
+          <div id="main-content" tabIndex={-1}>
+            <TerminalGrid />
+          </div>
           {diffOverlayOpen && diffViewMode === 'overlay' && (
             <DiffOverlay
               worktreePath={selectedWorktree?.path ?? null}
