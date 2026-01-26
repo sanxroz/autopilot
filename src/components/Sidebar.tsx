@@ -203,8 +203,18 @@ export function Sidebar({ isOpen }: SidebarProps) {
                 )}
 
                 <div
-                   className="flex items-center justify-between px-3 py-1.5 mt-0.5 mb-1 group w-full min-w-0 rounded-md cursor-pointer"
+                   className="flex items-center justify-between px-3 py-1.5 mt-0.5 mb-1 group w-full min-w-0 rounded-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                    onClick={() => toggleRepoCollapsed(group.repoPath)}
+                   onKeyDown={(e) => {
+                     if (e.key === "Enter" || e.key === " ") {
+                       e.preventDefault();
+                       toggleRepoCollapsed(group.repoPath);
+                     }
+                   }}
+                   role="button"
+                   tabIndex={0}
+                   aria-expanded={!isCollapsed}
+                   aria-label={`${group.repoName} repository, ${isCollapsed ? 'collapsed' : 'expanded'}`}
                    style={{ background: "transparent" }}
                    onMouseEnter={(e) => {
                      e.currentTarget.style.background = theme.bg.hover;
