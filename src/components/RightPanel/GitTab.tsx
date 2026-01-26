@@ -16,13 +16,15 @@ import {
 } from "lucide-react";
 import { useTheme } from "../../hooks/useTheme";
 import { useAppStore } from "../../store";
-import type { GitStatus, GitStatusFile } from "../../types";
+import type { GitStatus, GitStatusFile, AIAgentConfig } from "../../types";
+import { BUILTIN_AI_AGENTS } from "../../types";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { toast } from "../ui/sonner";
 import { cn } from "../../utils/cn";
 
 interface GitTabProps {
@@ -68,6 +70,7 @@ export function GitTab({ worktreePath }: GitTabProps) {
   const [isStaging, setIsStaging] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const defaultAIAgent = useAppStore((state) => state.defaultAIAgent);
+  const customAgents = useAppStore((state) => state.customAgents);
 
   const isOperationInProgress = isStaging || isCommitting || isPushing || isGenerating;
 
@@ -204,18 +207,40 @@ export function GitTab({ worktreePath }: GitTabProps) {
     if (!worktreePath) return;
     setIsGenerating(true);
     setError(null);
+
+    let currentAgent: AIAgentConfig;
+    if (defaultAIAgent === "custom") {
+      const customConfig = customAgents.find((a) => a.id === "user-custom");
+      if (!customConfig || !customConfig.command || !customConfig.headlessTemplate) {
+        toast.error("Custom agent not configured", {
+          description: "Please configure your custom agent in Settings → Preferences",
+        });
+        setIsGenerating(false);
+        return;
+      }
+      currentAgent = customConfig;
+    } else {
+      currentAgent = BUILTIN_AI_AGENTS.find((a) => a.id === defaultAIAgent) || BUILTIN_AI_AGENTS[0];
+    }
+
     try {
       const message = await invoke<string>("generate_commit_message", {
         worktreePath,
-        agent: defaultAIAgent,
+        agent: currentAgent.command,
+        headlessTemplate: currentAgent.headlessTemplate,
       });
       setCommitMessage(message);
     } catch (e) {
-      setError(String(e));
+      const errorMessage = String(e);
+      toast.error(`${currentAgent.name} failed`, {
+        description: errorMessage.includes("not found")
+          ? `${currentAgent.name} CLI not found. Make sure it's installed and in your PATH.`
+          : errorMessage,
+      });
     } finally {
       setIsGenerating(false);
     }
-  }, [worktreePath, defaultAIAgent]);
+  }, [worktreePath, defaultAIAgent, customAgents]);
 
   if (!worktreePath) {
     return (

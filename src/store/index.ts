@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
 import { load } from '@tauri-apps/plugin-store';
-import type { Repository, WorktreeInfo, TerminalInstance, ProcessStatus, DiffViewMode, AIAgent } from '../types';
+import type { Repository, WorktreeInfo, TerminalInstance, ProcessStatus, DiffViewMode, AIAgent, AIAgentConfig } from '../types';
 import type { GitHubSettings, PRStatus, PRChecksResult, PRDetailedInfo } from '../types/github';
 import { DEFAULT_GITHUB_SETTINGS } from '../types/github';
 import { setThemeMode as setGlobalThemeMode, getThemeMode, type ThemeMode } from '../theme';
@@ -9,6 +9,7 @@ import { setThemeMode as setGlobalThemeMode, getThemeMode, type ThemeMode } from
 interface PersistedState {
   repositoryPaths: string[];
   defaultAIAgent?: AIAgent;
+  customAgents?: AIAgentConfig[];
 }
 
 interface WorktreeTerminals {
@@ -39,6 +40,7 @@ interface AppStore {
   diffViewMode: DiffViewMode;
   processStatusByPath: Record<string, ProcessStatus>;
   defaultAIAgent: AIAgent;
+  customAgents: AIAgentConfig[];
 
   initialize: () => Promise<void>;
   addRepository: (path: string) => Promise<void>;
@@ -71,6 +73,9 @@ interface AppStore {
   refreshProcessStatuses: () => Promise<void>;
   getProcessStatus: (worktreePath: string) => ProcessStatus;
   setDefaultAIAgent: (agent: AIAgent) => Promise<void>;
+  addCustomAgent: (agent: AIAgentConfig) => Promise<void>;
+  removeCustomAgent: (agentId: string) => Promise<void>;
+  updateCustomAgent: (agent: AIAgentConfig) => Promise<void>;
 }
 
 const STORE_PATH = 'autopilot-settings.json';
@@ -81,7 +86,8 @@ async function loadPersistedState(): Promise<PersistedState & { themeMode?: Them
     const paths = await store.get<string[]>('repositoryPaths');
     const themeMode = await store.get<ThemeMode>('themeMode');
     const defaultAIAgent = await store.get<AIAgent>('defaultAIAgent');
-    return { repositoryPaths: paths || [], themeMode, defaultAIAgent };
+    const customAgents = await store.get<AIAgentConfig[]>('customAgents');
+    return { repositoryPaths: paths || [], themeMode, defaultAIAgent, customAgents: customAgents || [] };
   } catch {
     return { repositoryPaths: [] };
   }
@@ -114,6 +120,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   diffViewMode: 'overlay',
   processStatusByPath: {},
   defaultAIAgent: 'opencode',
+  customAgents: [],
 
   initialize: async () => {
     if (get().isInitialized) return;
@@ -126,6 +133,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     if (persisted.defaultAIAgent) {
       set({ defaultAIAgent: persisted.defaultAIAgent });
+    }
+
+    if (persisted.customAgents && persisted.customAgents.length > 0) {
+      set({ customAgents: persisted.customAgents });
     }
     
     for (const path of persisted.repositoryPaths) {
@@ -540,6 +551,51 @@ export const useAppStore = create<AppStore>((set, get) => ({
       await store.save();
     } catch (e) {
       console.error('Failed to save default AI agent:', e);
+    }
+  },
+
+  addCustomAgent: async (agent: AIAgentConfig) => {
+    const newAgents = [...get().customAgents, agent];
+    set({ customAgents: newAgents });
+    try {
+      const store = await load(STORE_PATH, { autoSave: true, defaults: {} });
+      await store.set('customAgents', newAgents);
+      await store.save();
+    } catch (e) {
+      console.error('Failed to save custom agents:', e);
+    }
+  },
+
+  removeCustomAgent: async (agentId: string) => {
+    const newAgents = get().customAgents.filter((a) => a.id !== agentId);
+    set({ customAgents: newAgents });
+    if (get().defaultAIAgent === agentId) {
+      set({ defaultAIAgent: 'opencode' });
+    }
+    try {
+      const store = await load(STORE_PATH, { autoSave: true, defaults: {} });
+      await store.set('customAgents', newAgents);
+      if (get().defaultAIAgent === 'opencode') {
+        await store.set('defaultAIAgent', 'opencode');
+      }
+      await store.save();
+    } catch (e) {
+      console.error('Failed to save custom agents:', e);
+    }
+  },
+
+  updateCustomAgent: async (agent: AIAgentConfig) => {
+    const existing = get().customAgents.find((a) => a.id === agent.id);
+    const newAgents = existing
+      ? get().customAgents.map((a) => (a.id === agent.id ? agent : a))
+      : [...get().customAgents, agent];
+    set({ customAgents: newAgents });
+    try {
+      const store = await load(STORE_PATH, { autoSave: true, defaults: {} });
+      await store.set('customAgents', newAgents);
+      await store.save();
+    } catch (e) {
+      console.error('Failed to save custom agents:', e);
     }
   },
 }));

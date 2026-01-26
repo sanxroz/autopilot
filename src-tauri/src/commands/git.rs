@@ -1084,45 +1084,32 @@ pub async fn git_unstage_all(worktree_path: String) -> Result<(), String> {
 pub async fn generate_commit_message(
     worktree_path: String,
     agent: String,
+    headless_template: String,
 ) -> Result<String, String> {
-    let agent_cmd = find_cli_tool(&agent)?;
+    let _ = find_cli_tool(&agent)?;
 
     tokio::task::spawn_blocking(move || {
         let prompt = "Look at my staged changes (use git diff --cached) and generate a concise commit message. Return ONLY the commit message wrapped in XML tags like <commit_message>your message here</commit_message>. No other text.";
 
-        let output = match agent.as_str() {
-            "opencode" => {
-                Command::new(&agent_cmd)
-                    .args(["run", prompt])
-                    .current_dir(&worktree_path)
-                    .output()
-                    .map_err(|e| format!("Failed to run {}: {}", agent, e))?
-            }
-            "claude" => {
-                Command::new(&agent_cmd)
-                    .args([
-                        "-p", prompt,
-                        "--allowedTools", "Bash(git diff:*),Bash(git status:*)"
-                    ])
-                    .current_dir(&worktree_path)
-                    .output()
-                    .map_err(|e| format!("Failed to run {}: {}", agent, e))?
-            }
-            "aider" => {
-                Command::new(&agent_cmd)
-                    .args(["--message", prompt, "--yes"])
-                    .current_dir(&worktree_path)
-                    .output()
-                    .map_err(|e| format!("Failed to run {}: {}", agent, e))?
-            }
-            _ => {
-                Command::new(&agent_cmd)
-                    .args(["run", prompt])
-                    .current_dir(&worktree_path)
-                    .output()
-                    .map_err(|e| format!("Failed to run {}: {}", agent, e))?
-            }
+        let full_command = headless_template.replace("{prompt}", prompt);
+
+        let shell = if cfg!(target_os = "windows") {
+            "cmd"
+        } else {
+            "sh"
         };
+
+        let shell_arg = if cfg!(target_os = "windows") {
+            "/C"
+        } else {
+            "-c"
+        };
+
+        let output = Command::new(shell)
+            .args([shell_arg, &full_command])
+            .current_dir(&worktree_path)
+            .output()
+            .map_err(|e| format!("Failed to run {}: {}", agent, e))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);

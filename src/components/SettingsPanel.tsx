@@ -8,14 +8,15 @@ import {
   Palette,
   SlidersHorizontal,
   BookOpen,
-  Bot,
   Server,
   Bug,
   ChevronDown,
+  Copy,
 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 import { useAppStore } from "../store";
-import { AI_AGENTS, type AIAgent } from "../types";
+import { BUILTIN_AI_AGENTS, type AIAgent, type AIAgentConfig } from "../types";
+import { toast } from "./ui/sonner";
 
 
 interface SettingsPanelProps {
@@ -27,7 +28,6 @@ type NavSection =
   | "appearance"
   | "preferences"
   | "skills"
-  | "agents"
   | "mcp"
   | "debug";
 
@@ -40,7 +40,7 @@ interface NavItem {
 
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const theme = useTheme();
-  const { githubSettings, defaultAIAgent, setDefaultAIAgent } = useAppStore();
+  const { githubSettings, defaultAIAgent, setDefaultAIAgent, customAgents, updateCustomAgent } = useAppStore();
   const [activeSection, setActiveSection] = useState<NavSection>("account");
 
   const navItems: NavItem[] = [
@@ -48,7 +48,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     { id: "appearance", label: "Appearance", icon: <Palette className="w-3.5 h-3.5" /> },
     { id: "preferences", label: "Preferences", icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
     { id: "skills", label: "Skills", icon: <BookOpen className="w-3.5 h-3.5" />, beta: true },
-    { id: "agents", label: "Custom Agents", icon: <Bot className="w-3.5 h-3.5" />, beta: true },
     { id: "mcp", label: "MCP Servers", icon: <Server className="w-3.5 h-3.5" /> },
     { id: "debug", label: "Debug", icon: <Bug className="w-3.5 h-3.5" /> },
   ];
@@ -58,7 +57,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     appearance: "Appearance",
     preferences: "Preferences",
     skills: "Skills",
-    agents: "Custom Agents",
     mcp: "MCP Servers",
     debug: "Debug",
   };
@@ -173,10 +171,11 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 theme={theme}
                 defaultAIAgent={defaultAIAgent}
                 setDefaultAIAgent={setDefaultAIAgent}
+                customAgents={customAgents}
+                updateCustomAgent={updateCustomAgent}
               />
             )}
             {activeSection === "skills" && <PlaceholderSection theme={theme} title="Skills" description="Manage your AI skills and capabilities." />}
-            {activeSection === "agents" && <PlaceholderSection theme={theme} title="Custom Agents" description="Create and manage custom AI agents." />}
             {activeSection === "mcp" && <PlaceholderSection theme={theme} title="MCP Servers" description="Configure Model Context Protocol servers." />}
             {activeSection === "debug" && (
               <DebugSection
@@ -388,13 +387,63 @@ function PreferencesSection({
   theme,
   defaultAIAgent,
   setDefaultAIAgent,
+  customAgents,
+  updateCustomAgent,
 }: {
   theme: ReturnType<typeof useTheme>;
   defaultAIAgent: AIAgent;
   setDefaultAIAgent: (agent: AIAgent) => Promise<void>;
+  customAgents: AIAgentConfig[];
+  updateCustomAgent: (agent: AIAgentConfig) => Promise<void>;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const selectedAgent = AI_AGENTS.find((a) => a.id === defaultAIAgent) || AI_AGENTS[0];
+
+  const customAgentConfig = customAgents.find((a) => a.id === "user-custom") || {
+    id: "user-custom",
+    name: "Custom",
+    command: "",
+    headlessTemplate: "",
+    isBuiltIn: false,
+  };
+
+  const [customCommand, setCustomCommand] = useState(customAgentConfig.command);
+  const [customTemplate, setCustomTemplate] = useState(customAgentConfig.headlessTemplate);
+
+  const builtInAgents = BUILTIN_AI_AGENTS.filter((a) => a.id !== "custom");
+  const allAgents = [...builtInAgents, { ...BUILTIN_AI_AGENTS.find((a) => a.id === "custom")!, command: customCommand || "custom", headlessTemplate: customTemplate }];
+  const selectedAgent = allAgents.find((a) => a.id === defaultAIAgent) || BUILTIN_AI_AGENTS[0];
+
+  const isCustomSelected = defaultAIAgent === "custom";
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    toast.success("Copied to clipboard");
+  };
+
+  const saveCustomConfig = async () => {
+    if (!customCommand.trim() || !customTemplate.trim()) {
+      toast.error("Command and template are required");
+      return;
+    }
+
+    const existing = customAgents.find((a) => a.id === "user-custom");
+    if (existing) {
+      await updateCustomAgent({
+        ...existing,
+        command: customCommand.trim(),
+        headlessTemplate: customTemplate.trim(),
+      });
+    } else {
+      await updateCustomAgent({
+        id: "user-custom",
+        name: "Custom",
+        command: customCommand.trim(),
+        headlessTemplate: customTemplate.trim(),
+        isBuiltIn: false,
+      });
+    }
+    toast.success("Custom agent saved");
+  };
 
   return (
     <div className="space-y-6">
@@ -415,7 +464,7 @@ function PreferencesSection({
               Default AI Agent
             </label>
             <p className="text-xs mb-3" style={{ color: theme.text.tertiary }}>
-              Choose the AI agent to use for generating commit messages and other tasks.
+              Choose the AI agent to use for generating commit messages.
             </p>
             <div className="relative">
               <button
@@ -435,13 +484,13 @@ function PreferencesSection({
               </button>
               {isOpen && (
                 <div
-                  className="absolute top-full left-0 right-0 mt-1 rounded-lg shadow-lg z-10 py-1"
+                  className="absolute top-full left-0 right-0 mt-1 rounded-lg shadow-lg z-10 py-1 max-h-[240px] overflow-y-auto"
                   style={{
                     background: theme.bg.secondary,
                     border: `1px solid ${theme.border.default}`,
                   }}
                 >
-                  {AI_AGENTS.map((agent) => (
+                  {allAgents.map((agent) => (
                     <button
                       key={agent.id}
                       onClick={() => {
@@ -466,9 +515,11 @@ function PreferencesSection({
                     >
                       <div className="flex flex-col items-start">
                         <span>{agent.name}</span>
-                        <span className="text-xs" style={{ color: theme.text.muted }}>
-                          {agent.command}
-                        </span>
+                        {agent.id !== "custom" && (
+                          <span className="text-xs" style={{ color: theme.text.muted }}>
+                            {agent.command}
+                          </span>
+                        )}
                       </div>
                       {agent.id === defaultAIAgent && (
                         <Check className="w-4 h-4" style={{ color: theme.semantic.success }} />
@@ -479,6 +530,88 @@ function PreferencesSection({
               )}
             </div>
           </div>
+
+          {isCustomSelected ? (
+            <div
+              className="p-3 rounded-lg space-y-3"
+              style={{ background: theme.bg.primary, border: `1px solid ${theme.border.default}` }}
+            >
+              <div>
+                <label className="block text-xs font-medium mb-1" style={{ color: theme.text.secondary }}>
+                  Command
+                </label>
+                <input
+                  type="text"
+                  value={customCommand}
+                  onChange={(e) => setCustomCommand(e.target.value)}
+                  placeholder="my-agent"
+                  className="w-full px-2.5 py-1.5 rounded text-sm outline-none font-mono"
+                  style={{
+                    background: theme.bg.tertiary,
+                    border: `1px solid ${theme.border.default}`,
+                    color: theme.text.primary,
+                  }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1" style={{ color: theme.text.secondary }}>
+                  Headless Template
+                </label>
+                <input
+                  type="text"
+                  value={customTemplate}
+                  onChange={(e) => setCustomTemplate(e.target.value)}
+                  placeholder='my-agent run "{prompt}"'
+                  className="w-full px-2.5 py-1.5 rounded text-sm outline-none font-mono"
+                  style={{
+                    background: theme.bg.tertiary,
+                    border: `1px solid ${theme.border.default}`,
+                    color: theme.text.primary,
+                  }}
+                />
+                <p className="text-[10px] mt-1" style={{ color: theme.text.muted }}>
+                  Use <code>{"{prompt}"}</code> as placeholder for the prompt text
+                </p>
+              </div>
+              <button
+                onClick={saveCustomConfig}
+                className="w-full px-3 py-1.5 rounded text-xs font-medium transition-colors"
+                style={{ background: theme.accent.primary, color: theme.bg.primary }}
+              >
+                Save Custom Agent
+              </button>
+            </div>
+          ) : (
+            <div
+              className="p-3 rounded-lg"
+              style={{ background: theme.bg.primary, border: `1px solid ${theme.border.default}` }}
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-medium" style={{ color: theme.text.secondary }}>
+                  Headless Command
+                </span>
+                <button
+                  onClick={() => copyToClipboard(selectedAgent.headlessTemplate)}
+                  className="p-1 rounded transition-colors"
+                  style={{ color: theme.text.tertiary }}
+                  onMouseEnter={(e) => e.currentTarget.style.color = theme.text.primary}
+                  onMouseLeave={(e) => e.currentTarget.style.color = theme.text.tertiary}
+                  title="Copy command"
+                >
+                  <Copy className="w-3 h-3" />
+                </button>
+              </div>
+              <code
+                className="block text-xs p-2 rounded overflow-x-auto"
+                style={{ background: theme.bg.tertiary, color: theme.text.primary }}
+              >
+                {selectedAgent.headlessTemplate}
+              </code>
+              <p className="text-[10px] mt-2" style={{ color: theme.text.muted }}>
+                This command runs the agent in headless mode. <code>{"{prompt}"}</code> is replaced with the actual prompt.
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -73,12 +73,22 @@ export interface GitStatus {
   behind: number;
 }
 
-export type AIAgent = 'opencode' | 'claude' | 'aider' | 'amp' | 'codex';
+export interface AIAgentConfig {
+  id: string;
+  name: string;
+  command: string;
+  headlessTemplate: string;
+  isBuiltIn: boolean;
+}
 
-export const AI_AGENTS: { id: AIAgent; name: string; command: string }[] = [
-  { id: 'opencode', name: 'OpenCode', command: 'opencode' },
-  { id: 'claude', name: 'Claude CLI', command: 'claude' },
-  { id: 'aider', name: 'Aider', command: 'aider' },
-  { id: 'amp', name: 'Amp', command: 'amp' },
-  { id: 'codex', name: 'Codex', command: 'codex' },
+export const BUILTIN_AI_AGENTS: AIAgentConfig[] = [
+  { id: 'opencode', name: 'OpenCode', command: 'opencode', headlessTemplate: 'opencode run "{prompt}"', isBuiltIn: true },
+  { id: 'claude', name: 'Claude CLI', command: 'claude', headlessTemplate: 'claude -p "{prompt}" --allowedTools "Bash(git diff:*),Bash(git status:*)"', isBuiltIn: true },
+  { id: 'amp', name: 'Amp', command: 'amp', headlessTemplate: 'amp --execute "{prompt}"', isBuiltIn: true },
+  { id: 'codex', name: 'Codex', command: 'codex', headlessTemplate: 'codex exec "{prompt}"', isBuiltIn: true },
+  { id: 'custom', name: 'Custom', command: '', headlessTemplate: '', isBuiltIn: true },
 ];
+
+// Legacy export for backwards compatibility
+export type AIAgent = string;
+export const AI_AGENTS = BUILTIN_AI_AGENTS;
