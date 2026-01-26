@@ -352,6 +352,7 @@ export function RightPanel({ worktreePath }: RightPanelProps) {
                       }
                     }}
                     placeholder="Enter review prompt..."
+                    aria-label="Custom review prompt"
                     className="w-full px-2 py-1.5 text-sm rounded outline-none resize-none"
                     style={{
                       background: "transparent",
@@ -436,6 +437,8 @@ export function RightPanel({ worktreePath }: RightPanelProps) {
             <button
               onClick={() => setShowPRDropdown(!showPRDropdown)}
               disabled={isCreatingPR || !repoPath}
+              aria-haspopup="menu"
+              aria-expanded={showPRDropdown}
               className="px-2.5 py-1 rounded text-xs font-medium flex items-center gap-1 transition-colors"
               style={{
                 background: theme.bg.tertiary,
@@ -476,6 +479,8 @@ export function RightPanel({ worktreePath }: RightPanelProps) {
                     duration: reducedMotion ? 0 : 0.15,
                     ease: [0.215, 0.61, 0.355, 1],
                   }}
+                  role="menu"
+                  aria-label="Create PR options"
                   className="absolute right-0 top-full mt-1 rounded shadow-lg z-20 py-1 min-w-[140px]"
                   style={{
                     background: theme.bg.secondary,
@@ -484,6 +489,7 @@ export function RightPanel({ worktreePath }: RightPanelProps) {
                   }}
                 >
                   <button
+                    role="menuitem"
                     onClick={() => handleCreatePR(false)}
                     className="w-full px-3 py-1.5 text-left text-xs transition-colors"
                     style={{ color: theme.text.primary }}
@@ -497,6 +503,7 @@ export function RightPanel({ worktreePath }: RightPanelProps) {
                     Create PR
                   </button>
                   <button
+                    role="menuitem"
                     onClick={() => handleCreatePR(true)}
                     className="w-full px-3 py-1.5 text-left text-xs transition-colors"
                     style={{ color: theme.text.secondary }}
