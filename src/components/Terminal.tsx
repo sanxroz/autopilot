@@ -211,6 +211,9 @@ export function Terminal({ terminalId, isActive, isVisible, onFocus }: Props) {
     <div
       ref={containerRef}
       onClick={onFocus}
+      role="application"
+      aria-label={`Terminal session ${terminalId}`}
+      tabIndex={isActive ? 0 : -1}
       className="w-full h-full bg-transparent relative"
       style={{ padding: "4px" }}
     >
