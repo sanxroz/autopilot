@@ -19,6 +19,16 @@ export function NewWorktreeDialog({ repoPath, onClose }: Props) {
   const theme = useTheme();
 
   useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [onClose]);
+
+  useEffect(() => {
     invoke<BranchInfo[]>('list_branches', { repoPath })
       .then(setBranches)
       .catch(console.error);
@@ -60,13 +70,16 @@ export function NewWorktreeDialog({ repoPath, onClose }: Props) {
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50" onClick={onClose}>
       <div
         className="border rounded-lg p-6 w-96 shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-worktree-title"
         style={{
           background: theme.bg.secondary,
           borderColor: theme.border.default,
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-semibold mb-4" style={{ color: theme.text.primary }}>
+        <h2 id="new-worktree-title" className="text-lg font-semibold mb-4" style={{ color: theme.text.primary }}>
           New Workspace
         </h2>
 
