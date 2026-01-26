@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   X,
   Check,
@@ -43,6 +43,16 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { githubSettings, defaultAIAgent, setDefaultAIAgent } = useAppStore();
   const [activeSection, setActiveSection] = useState<NavSection>("account");
 
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [onClose]);
+
   const navItems: NavItem[] = [
     { id: "account", label: "Account", icon: <User className="w-3.5 h-3.5" /> },
     { id: "appearance", label: "Appearance", icon: <Palette className="w-3.5 h-3.5" /> },
@@ -71,6 +81,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     >
       <div
         className="w-full max-w-[800px] rounded-xl shadow-2xl flex overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
         style={{
           background: theme.bg.secondary,
           border: `1px solid ${theme.border.default}`,
@@ -84,6 +97,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
         >
           <div className="px-4 py-4">
             <h2
+              id="settings-title"
               className="text-sm font-semibold"
               style={{ color: theme.text.primary }}
             >
