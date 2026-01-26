@@ -322,6 +322,7 @@ export function ChecksTab({
                     href={check.url}
                     target="_blank"
                     rel="noopener noreferrer"
+                    aria-label={`View ${check.name} details (opens in new tab)`}
                     className="p-1 rounded transition-colors flex-shrink-0"
                     style={{ color: theme.text.tertiary }}
                   >
@@ -378,6 +379,7 @@ export function ChecksTab({
                     href={check.url}
                     target="_blank"
                     rel="noopener noreferrer"
+                    aria-label={`View ${check.name} details (opens in new tab)`}
                     className="p-1 rounded transition-colors flex-shrink-0"
                     style={{ color: theme.text.tertiary }}
                   >
