@@ -98,10 +98,21 @@ export function WorktreeItem({
   const processStatusColor = getProcessStatusColor(processStatus, theme);
   const processStatusLabel = PROCESS_STATUS_LABELS[processStatus];
 
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onSelect();
+    }
+  };
+
   return (
     <div
       onClick={onSelect}
-      className="group rounded-md pl-3 pr-1.5 py-2 cursor-pointer relative w-full transition-colors"
+      onKeyDown={handleKeyDown}
+      role="button"
+      tabIndex={0}
+      aria-selected={isActive}
+      className="group rounded-md pl-3 pr-1.5 py-2 cursor-pointer relative w-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
       style={{
         background: isActive ? theme.bg.active : "transparent",
         color: theme.text.primary,
