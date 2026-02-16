@@ -7,7 +7,7 @@ interface WorktreeDiffStats {
   diff_stats: { additions: number; deletions: number } | null;
 }
 
-export function useDiffStatsLoader() {
+export function useDiffStatsLoader(enabled = true) {
   const repositories = useAppStore((state) => state.repositories);
   const updateWorktreeDiffStats = useAppStore((state) => state.updateWorktreeDiffStats);
   const isInitialized = useAppStore((state) => state.isInitialized);
@@ -15,6 +15,8 @@ export function useDiffStatsLoader() {
   const loadingRef = useRef(false);
 
   useEffect(() => {
+    if (!enabled) return;
+
     if (!isInitialized || repositories.length === 0 || loadingRef.current) return;
 
     const allWorktrees = repositories.flatMap((repo) => repo.worktrees);
@@ -49,5 +51,5 @@ export function useDiffStatsLoader() {
       .finally(() => {
         loadingRef.current = false;
       });
-  }, [isInitialized, repositories, updateWorktreeDiffStats]);
+  }, [enabled, isInitialized, repositories, updateWorktreeDiffStats]);
 }

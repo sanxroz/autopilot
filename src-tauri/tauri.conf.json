@@ -42,6 +42,13 @@
     ]
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "autopilot"
+        ]
+      }
+    },
     "shell": {
       "open": true
     },

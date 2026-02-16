@@ -501,19 +501,16 @@ export function CommentsTab({ repoPath, prNumber, prStatus }: CommentsTabProps) 
                     return (
                       <div 
                         key={threadId}
-                        className="px-3 py-2.5"
-                        style={{ 
-                          borderTop: idx > 0 ? `1px solid ${theme.border.subtle}` : undefined 
-                        }}
+                        className={cn(
+                          "px-3 py-2.5",
+                          idx > 0 && "border-t border-border-subtle",
+                        )}
                       >
                         {thread.path && (
-                          <div 
-                            className="flex items-center gap-1.5 mb-2 text-[11px] font-mono"
-                            style={{ color: theme.text.tertiary }}
-                          >
+                          <div className="flex items-center gap-1.5 mb-2 text-[11px] font-mono text-tertiary">
                             <span className="truncate">{thread.path}</span>
                             {thread.line && (
-                              <span style={{ color: theme.text.muted }}>:{thread.line}</span>
+                              <span className="text-muted">:{thread.line}</span>
                             )}
                           </div>
                         )}
@@ -534,10 +531,10 @@ export function CommentsTab({ repoPath, prNumber, prStatus }: CommentsTabProps) 
                             <Avatar name={thread.author} size="sm" />
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-1.5 mb-1">
-                                <span className="text-[12px] font-medium" style={{ color: theme.text.primary }}>
+                                <span className="text-[12px] font-medium text-primary">
                                   {thread.author}
                                 </span>
-                                <span className="text-[11px]" style={{ color: theme.text.muted }}>
+                                <span className="text-[11px] text-muted">
                                   {formatDate(thread.created_at)}
                                 </span>
                               </div>
@@ -580,23 +577,20 @@ export function CommentsTab({ repoPath, prNumber, prStatus }: CommentsTabProps) 
             <Avatar name={comment.author} />
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-[13px] font-medium" style={{ color: theme.text.primary }}>
+                <span className="text-[13px] font-medium text-primary">
                   {comment.author}
                 </span>
-                <span className="text-[12px]" style={{ color: theme.text.muted }}>
+                <span className="text-[12px] text-muted">
                   {formatDate(comment.created_at)}
                 </span>
               </div>
               
               {comment.comment_type === 'review_thread' && comment.path && (
-                <div 
-                  className="flex items-center gap-1.5 mb-2 text-[11px] font-mono"
-                  style={{ color: theme.text.tertiary }}
-                >
+                <div className="flex items-center gap-1.5 mb-2 text-[11px] font-mono text-tertiary">
                   <Code2 className="w-3 h-3 shrink-0" />
                   <span className="truncate">{comment.path}</span>
                   {comment.line && (
-                    <span style={{ color: theme.text.muted }}>:{comment.line}</span>
+                    <span className="text-muted">:{comment.line}</span>
                   )}
                 </div>
               )}
@@ -630,27 +624,22 @@ export function CommentsTab({ repoPath, prNumber, prStatus }: CommentsTabProps) 
       <div className="flex flex-col h-full overflow-auto">
         {totalActionable > 0 && (
           <div
-            className="flex items-center justify-between px-3 py-2 shrink-0 sticky top-0 z-10"
-            style={{ background: theme.bg.primary }}
+            className="flex items-center justify-between px-3 py-2 shrink-0 sticky top-0 z-10 bg-primary"
           >
             <div className="flex items-center gap-2.5">
-              <span
-                className="text-[12px] font-medium tabular-nums"
-                style={{ color: theme.text.secondary }}
-              >
+              <span className="text-[12px] font-medium tabular-nums text-secondary">
                 {addressedCount} / {totalActionable} addressed
               </span>
               {totalActionable > 0 && (
-                <div
-                  className="h-1.5 w-16 rounded-full overflow-hidden"
-                  style={{ background: theme.bg.tertiary }}
-                >
+                <div className="h-1.5 w-16 rounded-full overflow-hidden bg-tertiary">
                   <div
-                    className="h-full rounded-full"
+                    className={cn(
+                      "h-full rounded-full",
+                      addressedCount === totalActionable ? "bg-semantic-success" : "bg-secondary",
+                    )}
                     style={{
                       width: `${(addressedCount / totalActionable) * 100}%`,
-                      background: addressedCount === totalActionable ? theme.semantic.success : theme.text.tertiary,
-                      transition: 'width 150ms ease-out, background 150ms ease-out',
+                      transition: 'width 150ms ease-out',
                     }}
                   />
                 </div>
@@ -658,10 +647,10 @@ export function CommentsTab({ repoPath, prNumber, prStatus }: CommentsTabProps) 
             </div>
             <button
               onClick={() => setHideAddressed(prev => !prev)}
-              className="p-1 rounded transition-colors"
-              style={{ color: hideAddressed ? theme.text.primary : theme.text.muted }}
-              onMouseEnter={(e) => e.currentTarget.style.background = theme.bg.hover}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+              className={cn(
+                "p-1 rounded transition-colors hover:bg-hover",
+                hideAddressed ? "text-primary" : "text-muted",
+              )}
               aria-label={hideAddressed ? "Show all comments" : "Show remaining comments"}
             >
               {hideAddressed ? (

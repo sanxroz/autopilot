@@ -2,34 +2,34 @@
 
 mod commands;
 
-use commands::{git, github, process, terminal, watcher};
+use commands::{git, github, integrations, process, terminal, watcher};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 #[cfg(target_os = "macos")]
-use tauri::{Manager, WebviewWindow, Listener};
+use tauri::{Listener, Manager, WebviewWindow};
 
 #[cfg(target_os = "macos")]
 fn position_traffic_lights(window: &WebviewWindow, x: f64, y: f64) {
     use cocoa::appkit::{NSView, NSWindow, NSWindowButton};
     use cocoa::foundation::NSRect;
-    use objc::{msg_send, sel, sel_impl, runtime::YES};
-    
+    use objc::{msg_send, runtime::YES, sel, sel_impl};
+
     let ns_window = window.ns_window().unwrap() as cocoa::base::id;
-    
+
     unsafe {
         let close = ns_window.standardWindowButton_(NSWindowButton::NSWindowCloseButton);
         let minimize = ns_window.standardWindowButton_(NSWindowButton::NSWindowMiniaturizeButton);
         let zoom = ns_window.standardWindowButton_(NSWindowButton::NSWindowZoomButton);
-        
+
         let title_bar_container_view = close.superview().superview();
-        
+
         let close_rect: NSRect = msg_send![close, frame];
         let button_height = close_rect.size.height;
         let button_width = close_rect.size.width;
         let spacing = 6.0;
-        
+
         let title_bar_frame_height: f64 = {
             let frame: NSRect = msg_send![title_bar_container_view, frame];
             frame.size.height
@@ -80,12 +80,13 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             {
                 let window = app.get_webview_window("main").unwrap();
                 position_traffic_lights(&window, 12.0, 10.0);
-                
+
                 let window_clone = window.clone();
                 window.listen("tauri://resize", move |_| {
                     position_traffic_lights(&window_clone, 12.0, 10.0);
@@ -129,6 +130,33 @@ pub fn run() {
             github::create_pr,
             github::run_cubic_review,
             github::merge_pr,
+            integrations::oauth_start,
+            integrations::oauth_complete,
+            integrations::oauth_restore_connections,
+            integrations::provider_disconnect,
+            integrations::provider_sync,
+            integrations::provider_action,
+            integrations::meet_schedule_capture,
+            integrations::meet_get_artifacts,
+            integrations::meet_run_capture_scheduler_tick,
+            integrations::ops_list_items,
+            integrations::agent_create_session,
+            integrations::agent_list_sessions,
+            integrations::agent_set_session_pinned,
+            integrations::agent_delete_session,
+            integrations::agent_add_message,
+            integrations::agent_get_messages,
+            integrations::agent_start_tool_call,
+            integrations::agent_finish_tool_call,
+            integrations::agent_list_tool_calls,
+            integrations::agent_record_approval,
+            integrations::agent_append_audit_event,
+            integrations::agent_stream_run,
+            integrations::agent_stream_run_live,
+            integrations::anthropic_auth_start,
+            integrations::anthropic_auth_complete,
+            integrations::anthropic_auth_status,
+            integrations::anthropic_auth_disconnect,
             process::get_worktree_process_status,
             process::get_all_worktrees_process_status,
             terminal::spawn_terminal,

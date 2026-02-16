@@ -3,12 +3,25 @@ import { invoke } from '@tauri-apps/api/core';
 import { load } from '@tauri-apps/plugin-store';
 import type { Repository, WorktreeInfo, TerminalInstance, ProcessStatus, DiffViewMode, AIAgent } from '../types';
 import type { GitHubSettings, PRStatus, PRChecksResult, PRDetailedInfo } from '../types/github';
+import type {
+  AppMode,
+  ConnectionState,
+  OAuthStartResult,
+  OpsListFilters,
+  ProviderKey,
+  ProviderSyncResult,
+  ProviderSyncState,
+  WorkItem,
+} from '../types/integrations';
 import { DEFAULT_GITHUB_SETTINGS } from '../types/github';
 import { setThemeMode as setGlobalThemeMode, getThemeMode, type ThemeMode } from '../theme';
 
 interface PersistedState {
   repositoryPaths: string[];
   defaultAIAgent?: AIAgent;
+  appMode?: AppMode;
+  integrations?: Record<ProviderKey, ConnectionState>;
+  syncStatus?: Record<ProviderKey, ProviderSyncState>;
 }
 
 interface WorktreeTerminals {
@@ -43,6 +56,11 @@ interface AppStore {
   processStatusByPath: Record<string, ProcessStatus>;
   defaultAIAgent: AIAgent;
   addressedComments: AddressedCommentsMap;
+  appMode: AppMode;
+  integrations: Record<ProviderKey, ConnectionState>;
+  oauthPendingByProvider: Record<ProviderKey, OAuthStartResult | null>;
+  operationsItems: WorkItem[];
+  syncStatus: Record<ProviderKey, ProviderSyncState>;
 
   initialize: () => Promise<void>;
   addRepository: (path: string) => Promise<void>;
@@ -76,6 +94,13 @@ interface AppStore {
   refreshProcessStatuses: () => Promise<void>;
   getProcessStatus: (worktreePath: string) => ProcessStatus;
   setDefaultAIAgent: (agent: AIAgent) => Promise<void>;
+  setAppMode: (mode: AppMode) => Promise<void>;
+  connectProvider: (provider: ProviderKey, scopes?: string[]) => Promise<OAuthStartResult | null>;
+  completeProviderOAuth: (provider: ProviderKey, callbackUrlOrCode: string) => Promise<boolean>;
+  disconnectProvider: (provider: ProviderKey) => Promise<void>;
+  refreshProvider: (provider: ProviderKey) => Promise<void>;
+  refreshAllProviders: () => Promise<void>;
+  refreshOperationsItems: () => Promise<void>;
   updateWorktreeDiffStats: (stats: Array<{ path: string; diff_stats: { additions: number; deletions: number } | null }>) => void;
   toggleAddressedComment: (repoPath: string, prNumber: number, commentId: string) => void;
   isCommentAddressed: (repoPath: string, prNumber: number, commentId: string) => boolean;
@@ -84,6 +109,82 @@ interface AppStore {
 }
 
 const STORE_PATH = 'autopilot-settings.json';
+const DEFAULT_APP_MODE: AppMode = 'coding';
+const ALL_PROVIDERS: ProviderKey[] = ['google', 'slack', 'linear', 'github_ops'];
+
+function defaultConnectionState(provider: ProviderKey): ConnectionState {
+  return {
+    provider,
+    status: 'disconnected',
+    connectedAccountId: null,
+    scopes: [],
+    expiresAt: null,
+    lastError: null,
+  };
+}
+
+function defaultSyncState(provider: ProviderKey): ProviderSyncState {
+  return {
+    provider,
+    status: 'idle',
+    cursor: null,
+    lastSyncedAt: null,
+    lastError: null,
+  };
+}
+
+function defaultIntegrations(): Record<ProviderKey, ConnectionState> {
+  return ALL_PROVIDERS.reduce((acc, provider) => {
+    acc[provider] = defaultConnectionState(provider);
+    return acc;
+  }, {} as Record<ProviderKey, ConnectionState>);
+}
+
+function defaultPendingOAuth(): Record<ProviderKey, OAuthStartResult | null> {
+  return ALL_PROVIDERS.reduce((acc, provider) => {
+    acc[provider] = null;
+    return acc;
+  }, {} as Record<ProviderKey, OAuthStartResult | null>);
+}
+
+function defaultSyncStatus(): Record<ProviderKey, ProviderSyncState> {
+  return ALL_PROVIDERS.reduce((acc, provider) => {
+    acc[provider] = defaultSyncState(provider);
+    return acc;
+  }, {} as Record<ProviderKey, ProviderSyncState>);
+}
+
+function mergeConnections(raw?: Partial<Record<ProviderKey, ConnectionState>>): Record<ProviderKey, ConnectionState> {
+  const merged = defaultIntegrations();
+  if (!raw) return merged;
+
+  for (const provider of ALL_PROVIDERS) {
+    const next = raw[provider];
+    if (!next) continue;
+    merged[provider] = {
+      ...merged[provider],
+      ...next,
+      provider,
+    };
+  }
+  return merged;
+}
+
+function mergeSyncStatus(raw?: Partial<Record<ProviderKey, ProviderSyncState>>): Record<ProviderKey, ProviderSyncState> {
+  const merged = defaultSyncStatus();
+  if (!raw) return merged;
+
+  for (const provider of ALL_PROVIDERS) {
+    const next = raw[provider];
+    if (!next) continue;
+    merged[provider] = {
+      ...merged[provider],
+      ...next,
+      provider,
+    };
+  }
+  return merged;
+}
 
 async function loadPersistedState(): Promise<PersistedState & { themeMode?: ThemeMode; addressedComments?: AddressedCommentsMap }> {
   try {
@@ -91,15 +192,33 @@ async function loadPersistedState(): Promise<PersistedState & { themeMode?: Them
     const paths = await store.get<string[]>('repositoryPaths');
     const themeMode = await store.get<ThemeMode>('themeMode');
     const defaultAIAgent = await store.get<AIAgent>('defaultAIAgent');
+    const appMode = await store.get<AppMode>('appMode');
+    const integrations = mergeConnections(
+      await store.get<Partial<Record<ProviderKey, ConnectionState>>>('integrations')
+    );
+    const syncStatus = mergeSyncStatus(
+      await store.get<Partial<Record<ProviderKey, ProviderSyncState>>>('syncStatus')
+    );
     const rawAddressed = await store.get<Record<string, string[]>>('addressedComments');
     let addressedComments: AddressedCommentsMap | undefined;
     if (rawAddressed) {
       addressedComments = {};
-      for (const [key, arr] of Object.entries(rawAddressed)) {
-        addressedComments[key] = new Set(arr);
+      for (const [key, value] of Object.entries(rawAddressed)) {
+        const addressed = Array.isArray(value)
+          ? value.filter((item): item is string => typeof item === 'string')
+          : [];
+        addressedComments[key] = new Set(addressed);
       }
     }
-    return { repositoryPaths: paths || [], themeMode, defaultAIAgent, addressedComments };
+    return {
+      repositoryPaths: paths || [],
+      themeMode,
+      defaultAIAgent,
+      appMode,
+      integrations,
+      syncStatus,
+      addressedComments,
+    };
   } catch {
     return { repositoryPaths: [] };
   }
@@ -129,6 +248,39 @@ async function saveAddressedComments(addressedComments: AddressedCommentsMap): P
   }
 }
 
+async function saveAppMode(mode: AppMode): Promise<void> {
+  try {
+    const store = await load(STORE_PATH, { autoSave: true, defaults: {} });
+    await store.set('appMode', mode);
+    await store.save();
+  } catch (e) {
+    console.error('Failed to save app mode:', e);
+  }
+}
+
+async function saveIntegrationsMetadata(
+  integrations: Record<ProviderKey, ConnectionState>,
+  syncStatus: Record<ProviderKey, ProviderSyncState>,
+): Promise<void> {
+  try {
+    const store = await load(STORE_PATH, { autoSave: true, defaults: {} });
+    await store.set('integrations', integrations);
+    await store.set('syncStatus', syncStatus);
+    await store.save();
+  } catch (e) {
+    console.error('Failed to save integrations metadata:', e);
+  }
+}
+
+async function loadOperationsItems(filters?: OpsListFilters): Promise<WorkItem[]> {
+  try {
+    return await invoke<WorkItem[]>('ops_list_items', { filters: filters ?? null });
+  } catch (e) {
+    console.error('Failed to load operations items:', e);
+    return [];
+  }
+}
+
 export const useAppStore = create<AppStore>((set, get) => ({
   repositories: [],
   selectedWorktree: null,
@@ -148,6 +300,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
   processStatusByPath: {},
   defaultAIAgent: 'opencode',
   addressedComments: {},
+  appMode: DEFAULT_APP_MODE,
+  integrations: defaultIntegrations(),
+  oauthPendingByProvider: defaultPendingOAuth(),
+  operationsItems: [],
+  syncStatus: defaultSyncStatus(),
 
   initialize: async () => {
     if (get().isInitialized) return;
@@ -162,29 +319,59 @@ export const useAppStore = create<AppStore>((set, get) => ({
       set({ defaultAIAgent: persisted.defaultAIAgent });
     }
 
+    if (persisted.appMode) {
+      set({ appMode: persisted.appMode });
+    }
+
+    if (persisted.integrations) {
+      set({ integrations: mergeConnections(persisted.integrations) });
+    }
+
+    if (persisted.syncStatus) {
+      set({ syncStatus: mergeSyncStatus(persisted.syncStatus) });
+    }
+
+    try {
+      const restored = await invoke<ConnectionState[]>('oauth_restore_connections');
+      set((state) => {
+        const integrations = { ...state.integrations };
+        for (const metadata of restored) {
+          integrations[metadata.provider] = {
+            ...integrations[metadata.provider],
+            ...metadata,
+            provider: metadata.provider,
+          };
+        }
+        void saveIntegrationsMetadata(integrations, state.syncStatus);
+        return { integrations };
+      });
+    } catch (e) {
+      console.error('Failed to restore OAuth connections:', e);
+    }
+
     if (persisted.addressedComments) {
       set({ addressedComments: persisted.addressedComments });
     }
     
-    for (const path of persisted.repositoryPaths) {
-      try {
-        const info = await invoke<{ path: string; name: string }>('discover_repository', { path });
-        const worktrees = await invoke<WorktreeInfo[]>('list_worktrees', { repoPath: info.path });
+    const restoredRepositories = await Promise.all(
+      persisted.repositoryPaths.map(async (path) => {
+        try {
+          const info = await invoke<{ path: string; name: string }>('discover_repository', { path });
+          const worktrees = await invoke<WorktreeInfo[]>('list_worktrees', { repoPath: info.path });
+          return { info, worktrees, isExpanded: true };
+        } catch (e) {
+          console.error(`Failed to load repository ${path}:`, e);
+          return null;
+        }
+      })
+    );
 
-        set((state) => ({
-          repositories: [
-            ...state.repositories.filter((r) => r.info.path !== info.path),
-            { info, worktrees, isExpanded: true },
-          ],
-        }));
-      } catch (e) {
-        console.error(`Failed to load repository ${path}:`, e);
-      }
-    }
+    const repositories = restoredRepositories.filter((repo): repo is Repository => repo !== null);
+    set({ repositories });
 
     set({ isInitialized: true });
-    
-    get().checkGitHubCli();
+
+    void get().checkGitHubCli();
   },
 
   addRepository: async (path: string) => {
@@ -584,6 +771,212 @@ export const useAppStore = create<AppStore>((set, get) => ({
     } catch (e) {
       console.error('Failed to save default AI agent:', e);
     }
+  },
+
+  setAppMode: async (mode: AppMode) => {
+    set({ appMode: mode });
+    await saveAppMode(mode);
+  },
+
+  connectProvider: async (provider: ProviderKey, scopes: string[] = []) => {
+    set((state) => ({
+      integrations: {
+        ...state.integrations,
+        [provider]: {
+          ...state.integrations[provider],
+          status: 'authorizing',
+          lastError: null,
+        },
+      },
+    }));
+
+    try {
+      const oauthStart = await invoke<OAuthStartResult>('oauth_start', { provider, scopes });
+      set((state) => {
+        const oauthPendingByProvider = {
+          ...state.oauthPendingByProvider,
+          [provider]: oauthStart,
+        };
+        return { oauthPendingByProvider };
+      });
+
+      return oauthStart;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      set((state) => {
+        const integrations = {
+          ...state.integrations,
+          [provider]: {
+            ...state.integrations[provider],
+            status: 'error',
+            lastError: message,
+          },
+        };
+        const oauthPendingByProvider = {
+          ...state.oauthPendingByProvider,
+          [provider]: null,
+        };
+        saveIntegrationsMetadata(integrations, state.syncStatus);
+        return { integrations, oauthPendingByProvider };
+      });
+      return null;
+    }
+  },
+
+  completeProviderOAuth: async (provider: ProviderKey, callbackUrlOrCode: string) => {
+    const input = callbackUrlOrCode.trim();
+    if (!input) return false;
+
+    try {
+      const metadata = await invoke<ConnectionState>('oauth_complete', {
+        provider,
+        callbackUrlOrCode: input,
+      });
+
+      set((state) => {
+        const integrations = {
+          ...state.integrations,
+          [provider]: {
+            ...state.integrations[provider],
+            ...metadata,
+            provider,
+            status: 'connected',
+            lastError: null,
+          },
+        };
+        const oauthPendingByProvider = {
+          ...state.oauthPendingByProvider,
+          [provider]: null,
+        };
+        saveIntegrationsMetadata(integrations, state.syncStatus);
+        return { integrations, oauthPendingByProvider };
+      });
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      set((state) => {
+        const integrations = {
+          ...state.integrations,
+          [provider]: {
+            ...state.integrations[provider],
+            status: 'error',
+            lastError: message,
+          },
+        };
+        const oauthPendingByProvider = {
+          ...state.oauthPendingByProvider,
+          [provider]: null,
+        };
+        saveIntegrationsMetadata(integrations, state.syncStatus);
+        return { integrations, oauthPendingByProvider };
+      });
+      return false;
+    }
+  },
+
+  disconnectProvider: async (provider: ProviderKey) => {
+    try {
+      await invoke('provider_disconnect', { provider });
+    } catch (e) {
+      console.error(`Failed to disconnect provider ${provider}:`, e);
+    }
+
+    const operationsItems = await loadOperationsItems();
+
+    set((state) => {
+      const integrations = {
+        ...state.integrations,
+        [provider]: defaultConnectionState(provider),
+      };
+      const syncStatus = {
+        ...state.syncStatus,
+        [provider]: defaultSyncState(provider),
+      };
+      const oauthPendingByProvider = {
+        ...state.oauthPendingByProvider,
+        [provider]: null,
+      };
+      saveIntegrationsMetadata(integrations, syncStatus);
+      return { integrations, syncStatus, oauthPendingByProvider, operationsItems };
+    });
+  },
+
+  refreshProvider: async (provider: ProviderKey) => {
+    set((state) => ({
+      syncStatus: {
+        ...state.syncStatus,
+        [provider]: {
+          ...state.syncStatus[provider],
+          status: 'syncing',
+          lastError: null,
+        },
+      },
+    }));
+
+    try {
+      const existingCursor = get().syncStatus[provider]?.cursor ?? null;
+      const syncResult = await invoke<ProviderSyncResult>('provider_sync', {
+        provider,
+        cursor: existingCursor,
+      });
+      const items = await loadOperationsItems();
+
+      set((state) => {
+        const syncStatus = {
+          ...state.syncStatus,
+          [provider]: {
+            ...state.syncStatus[provider],
+            status: 'idle',
+            cursor: syncResult.cursor,
+            lastSyncedAt: syncResult.syncedAt,
+            lastError: null,
+          },
+        };
+        saveIntegrationsMetadata(state.integrations, syncStatus);
+        return {
+          syncStatus,
+          operationsItems: items,
+        };
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      const missingConnection = message.includes("is not connected");
+      set((state) => {
+        const syncStatus = {
+          ...state.syncStatus,
+          [provider]: {
+            ...state.syncStatus[provider],
+            status: 'error',
+            lastError: message,
+          },
+        };
+        const integrations = missingConnection
+          ? {
+              ...state.integrations,
+              [provider]: {
+                ...state.integrations[provider],
+                status: 'disconnected',
+                connectedAccountId: null,
+                lastError: message,
+              },
+            }
+          : state.integrations;
+        saveIntegrationsMetadata(integrations, syncStatus);
+        return { syncStatus, integrations };
+      });
+    }
+  },
+
+  refreshAllProviders: async () => {
+    const providers = (Object.keys(get().integrations) as ProviderKey[]).filter(
+      (provider) => get().integrations[provider].status === 'connected'
+    );
+    await Promise.all(providers.map((provider) => get().refreshProvider(provider)));
+  },
+
+  refreshOperationsItems: async () => {
+    const operationsItems = await loadOperationsItems();
+    set({ operationsItems });
   },
 
   updateWorktreeDiffStats: (stats) => {

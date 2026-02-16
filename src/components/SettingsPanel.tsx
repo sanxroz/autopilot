@@ -12,10 +12,18 @@ import {
   Server,
   Bug,
   ChevronDown,
+  Link2,
 } from "lucide-react";
 import { useAppStore } from "../store";
 import { cn } from "../utils/cn";
 import { AI_AGENTS, type AIAgent } from "../types";
+import type {
+  ConnectionState,
+  OAuthStartResult,
+  ProviderKey,
+  ProviderSyncState,
+} from "../types/integrations";
+import { ConnectionCenter } from "./Operations/ConnectionCenter";
 
 
 interface SettingsPanelProps {
@@ -26,6 +34,7 @@ type NavSection =
   | "account"
   | "appearance"
   | "preferences"
+  | "integrations"
   | "skills"
   | "agents"
   | "mcp"
@@ -40,12 +49,20 @@ interface NavItem {
 
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { githubSettings, defaultAIAgent, setDefaultAIAgent } = useAppStore();
+  const integrations = useAppStore((state) => state.integrations);
+  const oauthPendingByProvider = useAppStore((state) => state.oauthPendingByProvider);
+  const syncStatus = useAppStore((state) => state.syncStatus);
+  const connectProvider = useAppStore((state) => state.connectProvider);
+  const completeProviderOAuth = useAppStore((state) => state.completeProviderOAuth);
+  const disconnectProvider = useAppStore((state) => state.disconnectProvider);
+  const refreshProvider = useAppStore((state) => state.refreshProvider);
   const [activeSection, setActiveSection] = useState<NavSection>("account");
 
   const navItems: NavItem[] = [
     { id: "account", label: "Account", icon: <User className="w-3.5 h-3.5" /> },
     { id: "appearance", label: "Appearance", icon: <Palette className="w-3.5 h-3.5" /> },
     { id: "preferences", label: "Preferences", icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+    { id: "integrations", label: "Integrations", icon: <Link2 className="w-3.5 h-3.5" /> },
     { id: "skills", label: "Skills", icon: <BookOpen className="w-3.5 h-3.5" />, beta: true },
     { id: "agents", label: "Custom Agents", icon: <Bot className="w-3.5 h-3.5" />, beta: true },
     { id: "mcp", label: "MCP Servers", icon: <Server className="w-3.5 h-3.5" /> },
@@ -56,6 +73,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     account: "Account",
     appearance: "Appearance",
     preferences: "Preferences",
+    integrations: "Integrations",
     skills: "Skills",
     agents: "Custom Agents",
     mcp: "MCP Servers",
@@ -129,6 +147,17 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               <PreferencesSection
                 defaultAIAgent={defaultAIAgent}
                 setDefaultAIAgent={setDefaultAIAgent}
+              />
+            )}
+            {activeSection === "integrations" && (
+              <IntegrationsSection
+                integrations={integrations}
+                oauthPendingByProvider={oauthPendingByProvider}
+                syncStatus={syncStatus}
+                connectProvider={connectProvider}
+                completeProviderOAuth={completeProviderOAuth}
+                disconnectProvider={disconnectProvider}
+                refreshProvider={refreshProvider}
               />
             )}
             {activeSection === "skills" && <PlaceholderSection title="Skills" description="Manage your AI skills and capabilities." />}
@@ -355,6 +384,44 @@ function PreferencesSection({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function IntegrationsSection({
+  integrations,
+  oauthPendingByProvider,
+  syncStatus,
+  connectProvider,
+  completeProviderOAuth,
+  disconnectProvider,
+  refreshProvider,
+}: {
+  integrations: Record<ProviderKey, ConnectionState>;
+  oauthPendingByProvider: Record<ProviderKey, OAuthStartResult | null>;
+  syncStatus: Record<ProviderKey, ProviderSyncState>;
+  connectProvider: (provider: ProviderKey, scopes?: string[]) => Promise<OAuthStartResult | null>;
+  completeProviderOAuth: (provider: ProviderKey, callbackUrlOrCode: string) => Promise<boolean>;
+  disconnectProvider: (provider: ProviderKey) => Promise<void>;
+  refreshProvider: (provider: ProviderKey) => Promise<void>;
+}) {
+  return (
+    <div className="space-y-4">
+      <div>
+        <h4 className="text-xs font-medium uppercase mb-1 text-tertiary">Provider Connections</h4>
+        <p className="text-xs text-tertiary">
+          Manage OAuth connections and scope health for Google, Slack, Linear, and GitHub operations.
+        </p>
+      </div>
+      <ConnectionCenter
+        integrations={integrations}
+        oauthPendingByProvider={oauthPendingByProvider}
+        syncStatus={syncStatus}
+        connectProvider={connectProvider}
+        completeProviderOAuth={completeProviderOAuth}
+        disconnectProvider={disconnectProvider}
+        refreshProvider={refreshProvider}
+      />
     </div>
   );
 }
