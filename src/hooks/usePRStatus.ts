@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useAppStore } from '../store';
 import type { PRStatus, RepoPRStatuses, RepoWithBranches } from '../types/github';
 
-export function usePRStatusPolling() {
+export function usePRStatusPolling(enabled = true) {
   const {
     repositories,
     githubSettings,
@@ -56,6 +56,10 @@ export function usePRStatusPolling() {
   }, [repositories, githubSettings.ghCliAvailable, setPRStatusBatch, collapsedRepos]);
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
     if (!githubSettings.ghCliAvailable) {
       return;
     }
@@ -73,7 +77,7 @@ export function usePRStatusPolling() {
         clearInterval(pollingRef.current);
       }
     };
-  }, [fetchAllPRs, githubSettings.pollingIntervalMs, githubSettings.ghCliAvailable]);
+  }, [enabled, fetchAllPRs, githubSettings.pollingIntervalMs, githubSettings.ghCliAvailable]);
 
   return { refresh: fetchAllPRs };
 }

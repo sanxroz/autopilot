@@ -14,7 +14,7 @@ interface WorktreeChangeEvent {
   change_type: string;
 }
 
-export function useGitWatcher() {
+export function useGitWatcher(enabled = true) {
   const repositories = useAppStore((state) => state.repositories);
   const refreshWorktrees = useAppStore((state) => state.refreshWorktrees);
   const updateWorktreeBranch = useAppStore((state) => state.updateWorktreeBranch);
@@ -77,6 +77,8 @@ export function useGitWatcher() {
   }, [refreshWorktrees]);
 
   useEffect(() => {
+    if (!enabled) return;
+
     if (!isInitialized) return;
 
     let mounted = true;
@@ -102,9 +104,11 @@ export function useGitWatcher() {
     return () => {
       mounted = false;
     };
-  }, [isInitialized, debouncedBranchUpdate, debouncedWorktreeRefresh]);
+  }, [enabled, isInitialized, debouncedBranchUpdate, debouncedWorktreeRefresh]);
 
   useEffect(() => {
+    if (!enabled) return;
+
     if (!isInitialized || repositories.length === 0) return;
 
     for (const repo of repositories) {
@@ -114,7 +118,7 @@ export function useGitWatcher() {
         worktreePaths,
       }).catch(console.error);
     }
-  }, [isInitialized, repoWorktreeSignature]);
+  }, [enabled, isInitialized, repoWorktreeSignature]);
 
   useEffect(() => {
     return () => {
