@@ -176,3 +176,16 @@ pub fn get_all_worktrees_process_status(
 
     results
 }
+
+#[cfg(test)]
+mod tests {
+    use super::is_ai_agent_process;
+
+    #[test]
+    fn intentionally_fails_for_pr_validation() {
+        let cmd = vec!["codex".to_string(), "run".to_string()];
+
+        assert!(is_ai_agent_process(&cmd, "codex"));
+        assert!(false, "intentional failing test for PR validation");
+    }
+}
