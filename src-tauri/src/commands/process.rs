@@ -40,6 +40,15 @@ fn is_dev_server_process(cmd: &[String]) -> bool {
         || cmd_str.contains("tsx watch")
 }
 
+fn matches_command_binary(cmd: &[String], binary: &str) -> bool {
+    let first_token = match cmd.first() {
+        Some(token) => token.to_lowercase(),
+        None => return false,
+    };
+
+    first_token == binary || first_token.ends_with(&format!("/{binary}"))
+}
+
 fn is_ai_agent_process(cmd: &[String], name: &str) -> bool {
     let cmd_str = cmd.join(" ").to_lowercase();
     let name_lower = name.to_lowercase();
@@ -47,13 +56,16 @@ fn is_ai_agent_process(cmd: &[String], name: &str) -> bool {
     name_lower.contains("claude")
         || name_lower.contains("droid")
         || name_lower.contains("opencode")
+        || name_lower.contains("codex")
         || name_lower.contains("cursor")
         || name_lower.contains("codeium")
         || name_lower.contains("copilot")
         || name_lower.contains("tabnine")
-        || cmd_str.contains("claude")
-        || cmd_str.contains("droid")
-        || cmd_str.contains("opencode")
+        || matches_command_binary(cmd, "claude")
+        || matches_command_binary(cmd, "droid")
+        || matches_command_binary(cmd, "opencode")
+        || matches_command_binary(cmd, "codex")
+        || matches_command_binary(cmd, "amp")
         || cmd_str.contains("cursor-agent")
         || cmd_str.contains("codeium")
         || cmd_str.contains("github-copilot")
@@ -175,4 +187,31 @@ pub fn get_all_worktrees_process_status(
     }
 
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_ai_agent_process;
+
+    #[test]
+    fn detects_codex_processes() {
+        let cmd = vec!["/usr/local/bin/codex".to_string(), "prompt".to_string()];
+        assert!(is_ai_agent_process(&cmd, "codex"));
+        assert!(is_ai_agent_process(&cmd, "helper"));
+    }
+
+    #[test]
+    fn detects_other_supported_agent_processes() {
+        let amp_cmd = vec!["amp".to_string(), "run".to_string()];
+        let opencode_cmd = vec!["opencode".to_string(), "--prompt".to_string()];
+
+        assert!(is_ai_agent_process(&amp_cmd, "amp"));
+        assert!(is_ai_agent_process(&opencode_cmd, "opencode"));
+    }
+
+    #[test]
+    fn ignores_non_agent_processes() {
+        let cmd = vec!["bun".to_string(), "dev".to_string()];
+        assert!(!is_ai_agent_process(&cmd, "bun"));
+    }
 }

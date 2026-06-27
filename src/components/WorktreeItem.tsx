@@ -159,8 +159,11 @@ export const WorktreeItem = memo(function WorktreeItem({
   const agentStatus = getAgentStatusDisplay(agentRunState);
 
   const fallbackProcessLabel = processStatusLabel || null;
-  const secondaryStatusLabel = fallbackProcessLabel;
-  const secondaryStatusClass = processStatus === 'agent_running' ? 'text-semantic-warning' : 'text-secondary';
+  const secondaryStatusLabel = agentStatus?.label ?? fallbackProcessLabel;
+  const secondaryStatusClass =
+    agentStatus?.colorClass ??
+    (processStatus === 'agent_running' ? 'text-semantic-warning' : 'text-secondary');
+  const secondaryStatusTitle = agentStatus?.title || secondaryStatusLabel || undefined;
 
   return (
     <div
@@ -245,7 +248,7 @@ export const WorktreeItem = memo(function WorktreeItem({
           )}
           {secondaryStatusLabel && (
             <>
-              <span className={cn('truncate', secondaryStatusClass)} title={agentStatus?.title || secondaryStatusLabel}>
+              <span className={cn('truncate', secondaryStatusClass)} title={secondaryStatusTitle}>
                 {secondaryStatusLabel}
               </span>
               <span className="font-mono text-xs font-bold">·</span>

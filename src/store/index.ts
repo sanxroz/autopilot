@@ -196,16 +196,34 @@ function orderWorktrees(
 }
 
 function reconcileOneAgentRunState(
-  _path: string,
+  path: string,
   processStatus: ProcessStatus,
   currentState: AgentRunState | undefined,
   now: number
 ): AgentRunState | undefined {
   if (processStatus === 'agent_running') {
-    // Don't create lifecycle state from process polling alone.
-    // Lifecycle is driven by hooks (for hook-enabled agents) or
-    // the inactivity watchdog (for others). Process polling can only
-    // keep existing state alive — never fabricate new state.
+    if (!currentState) {
+      return {
+        worktreePath: path,
+        sessionId: `process-poll:${path}`,
+        status: 'running',
+        startedAt: now,
+        lastEventAt: now,
+        label: 'Detected running agent process',
+      };
+    }
+
+    if (currentState.status === 'completed' || currentState.status === 'error') {
+      return {
+        ...currentState,
+        status: 'running',
+        lastEventAt: now,
+        endedAt: undefined,
+        error: undefined,
+        label: 'Detected running agent process',
+      };
+    }
+
     return currentState;
   }
 
