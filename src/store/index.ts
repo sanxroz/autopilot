@@ -215,7 +215,10 @@ function reconcileOneAgentRunState(
       };
     }
 
-    if (currentState.status === 'completed' || currentState.status === 'error') {
+    if (
+      (currentState.status === 'completed' || currentState.status === 'error') &&
+      currentState.sessionId.startsWith('process-poll:')
+    ) {
       return {
         ...currentState,
         status: 'running',
