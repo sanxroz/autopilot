@@ -36,6 +36,10 @@ notify = "8.2.0"
 regex = "1"
 tiny_http = "0.12"
 tempfile = "3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+base64 = "0.22"
+sha2 = "0.10"
+url = "2"
 
 [target."cfg(unix)".dependencies]
 libc = "0.2"
@@ -43,6 +47,13 @@ libc = "0.2"
 [target."cfg(target_os = \"macos\")".dependencies]
 cocoa = "0.26"
 objc = "0.2"
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[target."cfg(target_os = \"windows\")".dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target."cfg(target_os = \"linux\")".dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(feature, values(\"cargo-clippy\"))"] }

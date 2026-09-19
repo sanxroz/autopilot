@@ -110,10 +110,7 @@ fn validate_existing_lock(path: &Path) -> Result<(), String> {
             })
             .map_err(|error| error.to_string())?;
         if age >= EMPTY_LOCK_STALE_AFTER {
-            return Err(format!(
-                "Stale empty Autopilot settings lock at {}. Remove it after confirming no Autopilot CLI process is running.",
-                path.display()
-            ));
+            remove_file_if_present(path).map_err(|error| error.to_string())?;
         }
         return Ok(());
     }
@@ -125,10 +122,7 @@ fn validate_existing_lock(path: &Path) -> Result<(), String> {
         )
     })?;
     if !process_exists(pid) {
-        return Err(format!(
-            "Stale Autopilot settings lock for PID {pid} at {}. Remove it after confirming that process is no longer running.",
-            path.display()
-        ));
+        remove_file_if_present(path).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -220,6 +214,20 @@ mod tests {
             .expect("second lock");
         assert!(lock_path.exists());
         second.release().expect("release second lock");
+    }
+
+    #[test]
+    fn recovers_a_lock_owned_by_a_dead_process() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let lock_path = temp_dir.path().join("autopilot-settings.json.lock");
+        fs::write(&lock_path, u32::MAX.to_string()).expect("stale lock");
+
+        let lock = SettingsFileLock::acquire(&lock_path).expect("replace stale lock");
+        assert_eq!(
+            fs::read_to_string(&lock_path).expect("active lock").trim(),
+            std::process::id().to_string()
+        );
+        lock.release().expect("release recovered lock");
     }
 
     #[test]

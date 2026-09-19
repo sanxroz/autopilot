@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   X,
   Check,
@@ -16,12 +18,15 @@ import {
   FolderOpen,
   Keyboard,
   RefreshCw,
+  Loader,
+  Plug,
 } from "lucide-react";
 import { Checkbox } from "./ui/checkbox";
 import { useAppStore } from "../store";
 import { cn } from "../utils/cn";
 import { Tooltip } from "./ui/tooltip";
 import { AI_AGENTS, type AIAgent, type Repository } from "../types";
+import type { IssueConnection } from "../types/issues";
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   SHORTCUT_DEFINITIONS,
@@ -55,6 +60,7 @@ interface TerminalRecoveryResult {
 
 type NavSection =
   | "account"
+  | "integrations"
   | "appearance"
   | "preferences"
   | "shortcuts"
@@ -162,6 +168,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
   const navItems: readonly NavItem[] = [
     { id: "account", label: "Account", icon: <User className="w-3.5 h-3.5" /> },
+    { id: "integrations", label: "Integrations", icon: <Plug className="w-3.5 h-3.5" /> },
     { id: "appearance", label: "Appearance", icon: <Palette className="w-3.5 h-3.5" /> },
     { id: "preferences", label: "Preferences", icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
     { id: "shortcuts", label: "Keyboard Shortcuts", icon: <Keyboard className="w-3.5 h-3.5" /> },
@@ -174,6 +181,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
   const sectionTitles: Record<NavSection, string> = {
     account: "Account",
+    integrations: "Integrations",
     appearance: "Appearance",
     preferences: "Preferences",
     shortcuts: "Keyboard Shortcuts",
@@ -254,6 +262,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             {activeSection === "account" ? (
               <AccountSection githubSettings={githubSettings} />
             ) : null}
+            {activeSection === "integrations" ? <IntegrationsSection /> : null}
             {activeSection === "appearance" ? (
               <PlaceholderSection
                 title="Appearance"
@@ -408,6 +417,172 @@ function KeyboardShortcutsSection() {
           );
         })}
       </SettingsCard>
+    </div>
+  );
+}
+
+function IntegrationsSection() {
+  const savedClientId = useAppStore((state) => state.linearOAuthClientId);
+  const connections = useAppStore((state) => state.issueConnections);
+  const setLinearOAuthClientId = useAppStore((state) => state.setLinearOAuthClientId);
+  const addIssueConnection = useAppStore((state) => state.addIssueConnection);
+  const removeIssueConnection = useAppStore((state) => state.removeIssueConnection);
+  const [clientId, setClientId] = useState(savedClientId);
+  const [apiKey, setApiKey] = useState("");
+  const [pending, setPending] = useState<"oauth" | "key" | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const unlistenRef = useRef<UnlistenFn | null>(null);
+
+  useEffect(() => () => unlistenRef.current?.(), []);
+
+  const connectWithOAuth = async () => {
+    const trimmedClientId = clientId.trim();
+    if (!trimmedClientId || pending) return;
+    setPending("oauth");
+    setError(null);
+    setMessage(null);
+    try {
+      await setLinearOAuthClientId(trimmedClientId);
+      unlistenRef.current?.();
+      unlistenRef.current = await listen<{ connection: IssueConnection | null; error: string | null }>(
+        "linear-oauth-complete",
+        (event) => {
+          unlistenRef.current?.();
+          unlistenRef.current = null;
+          const connection = event.payload.connection;
+          if (connection) {
+            void addIssueConnection(connection).then(() => {
+              setMessage(`${connection.workspaceName} is connected.`);
+            }).finally(() => setPending(null));
+            return;
+          }
+          setError(event.payload.error ?? "Linear could not be connected.");
+          setPending(null);
+        },
+      );
+      const authorizeUrl = await invoke<string>("begin_linear_oauth", {
+        clientId: trimmedClientId,
+      });
+      await openUrl(authorizeUrl);
+    } catch (connectionError) {
+      unlistenRef.current?.();
+      unlistenRef.current = null;
+      setError(String(connectionError));
+      setPending(null);
+    }
+  };
+
+  const connectWithApiKey = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const key = apiKey.trim();
+    if (!key || pending) return;
+    setPending("key");
+    setError(null);
+    setMessage(null);
+    try {
+      const connection = await invoke<IssueConnection>("connect_linear_api_key", { apiKey: key });
+      await addIssueConnection(connection);
+      setApiKey("");
+      setMessage(`${connection.workspaceName} is connected.`);
+    } catch (connectionError) {
+      setError(String(connectionError));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <SectionHeading
+        title="Linear"
+        description="Connect a workspace once. Each Autopilot space can then choose its own team and project."
+      />
+
+      <SettingsCard>
+        <SettingsRow className="items-center">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#5E6AD2] text-sm font-semibold text-white">L</div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-medium text-primary">Linear</p>
+                {connections.length ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-semantic-success/10 px-2 py-0.5 text-[11px] font-medium text-semantic-success">
+                    <Check className="h-3 w-3" /> Connected
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1 text-xs text-tertiary">
+                {connections.length
+                  ? `${connections.length} workspace${connections.length === 1 ? "" : "s"} available`
+                  : "No workspace connected"}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void connectWithOAuth()}
+            disabled={pending !== null}
+            className={cn(
+              "flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50",
+              connections.length
+                ? "border border-border bg-secondary text-primary hover:bg-hover"
+                : "bg-[#5E6AD2] text-white hover:bg-[#6872d9]",
+            )}
+          >
+            {pending === "oauth" ? <Loader className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : null}
+            {pending === "oauth" ? "Finish in browser…" : connections.length ? "Add workspace" : "Connect Linear"}
+          </button>
+        </SettingsRow>
+
+        {connections.map((connection) => (
+          <SettingsRow key={connection.id} className="items-center py-3">
+            <div className="min-w-0 pl-[52px]">
+              <p className="truncate text-sm font-medium text-primary">{connection.workspaceName}</p>
+              <p className="truncate text-xs text-tertiary">Connected as {connection.viewerName}</p>
+            </div>
+            <button
+              type="button"
+              aria-label={`Disconnect ${connection.workspaceName}`}
+              onClick={() => {
+                if (!window.confirm(`Disconnect ${connection.workspaceName}? Spaces using it will switch to native issues.`)) return;
+                void invoke("disconnect_linear", { connectionId: connection.id })
+                  .then(() => removeIssueConnection(connection.id))
+                  .catch((disconnectError) => setError(String(disconnectError)));
+              }}
+              className="flex min-h-11 items-center justify-center rounded-lg px-3 text-xs font-medium text-semantic-error hover:bg-semantic-error/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary"
+            >
+              Disconnect
+            </button>
+          </SettingsRow>
+        ))}
+      </SettingsCard>
+
+      {error ? <p role="alert" className="rounded-lg bg-semantic-error/10 px-3 py-2 text-xs leading-5 text-semantic-error">{error}</p> : null}
+      {message ? <p role="status" className="rounded-lg bg-semantic-success/10 px-3 py-2 text-xs leading-5 text-semantic-success">{message}</p> : null}
+
+      <details className="group rounded-xl border border-border bg-primary">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-xs font-medium text-secondary hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary">
+          Advanced connection options
+          <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        </summary>
+        <div className="space-y-5 border-t border-border p-4">
+          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void connectWithOAuth(); }}>
+            <SettingsLabel title="OAuth client ID" description="Override Autopilot's bundled app only for development." />
+            <input id="linear-client-id" type="text" value={clientId} onChange={(event) => setClientId(event.target.value)} autoComplete="off" spellCheck={false} data-1p-ignore className="min-h-11 w-full rounded-lg border border-border bg-secondary px-3 text-base text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent-primary" />
+          </form>
+          <form className="space-y-3" onSubmit={(event) => void connectWithApiKey(event)}>
+            <SettingsLabel title="Personal API key" description="For local testing. Stored only in the operating system credential store." />
+            <div className="flex gap-2">
+              <input id="linear-api-key" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" spellCheck={false} data-1p-ignore placeholder="lin_api_…" aria-label="Linear personal API key" className="min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-secondary px-3 text-base text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent-primary" />
+              <button type="submit" disabled={!apiKey.trim() || pending !== null} className="flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-primary hover:bg-hover active:scale-[0.97] disabled:opacity-50">
+                {pending === "key" ? <Loader className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : null} Connect key
+              </button>
+            </div>
+          </form>
+          <p className="text-[11px] text-tertiary">OAuth callback: <code className="select-all">http://localhost:45459/oauth/linear/callback</code></p>
+        </div>
+      </details>
     </div>
   );
 }

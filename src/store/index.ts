@@ -41,6 +41,9 @@ import {
   type KeyboardShortcutMap,
   type ShortcutAction,
 } from '../lib/keyboard-shortcuts';
+import type { Issue, IssueBinding, IssueConnection, NativeIssueInput, WorktreeIssueLink } from '../types/issues';
+import { LINEAR_OAUTH_CLIENT_ID, NATIVE_ISSUE_BINDING } from '../types/issues';
+import { createNativeIssue as createNativeIssueModel, replaceIssueConnection } from '../lib/issues';
 
 interface PersistedState {
   repositoryPaths: string[];
@@ -53,6 +56,11 @@ interface PersistedState {
   sidebarNotesByWorktreePath?: Record<string, string>;
   sidebarNotesMarkdown?: string;
   keyboardShortcuts?: Partial<KeyboardShortcutMap>;
+  linearOAuthClientId?: string;
+  issueConnections?: IssueConnection[];
+  issueBindingsByRepoPath?: Record<string, IssueBinding>;
+  nativeIssuesByRepoPath?: Record<string, Issue[]>;
+  worktreeIssueLinks?: Record<string, WorktreeIssueLink>;
 }
 
 interface WorktreeTerminals {
@@ -100,6 +108,11 @@ interface AppStore {
   worktreeSetupByRepoPath: Record<string, string[]>;
   sidebarNotesByWorktreePath: Record<string, string>;
   keyboardShortcuts: KeyboardShortcutMap;
+  linearOAuthClientId: string;
+  issueConnections: IssueConnection[];
+  issueBindingsByRepoPath: Record<string, IssueBinding>;
+  nativeIssuesByRepoPath: Record<string, Issue[]>;
+  worktreeIssueLinks: Record<string, WorktreeIssueLink>;
 
   initialize: () => Promise<void>;
   preloadInstalledIdes: () => Promise<void>;
@@ -147,6 +160,7 @@ interface AppStore {
   setAutoFetchEnabled: (enabled: boolean) => Promise<void>;
   setAutoFetchIntervalMinutes: (intervalMinutes: number) => Promise<void>;
   setKeyboardShortcut: (action: ShortcutAction, shortcut: string) => Promise<void>;
+  setLinearOAuthClientId: (clientId: string) => Promise<void>;
   setRepoPostCreateCommands: (repoPath: string, commands: string) => Promise<void>;
   runPostCreateSetup: (repoPath: string, worktree: WorktreeInfo) => Promise<WorktreeSetupResult | null>;
   startPostCreateSetup: (repoPath: string, worktree: WorktreeInfo) => void;
@@ -158,6 +172,12 @@ interface AppStore {
   getSidebarNotesMarkdown: (worktreePath: string | null) => string;
   setSidebarNotesMarkdown: (worktreePath: string, markdown: string) => Promise<void>;
   flushSidebarNotesPersistence: () => Promise<void>;
+  addIssueConnection: (connection: IssueConnection) => Promise<void>;
+  removeIssueConnection: (connectionId: string) => Promise<void>;
+  setIssueBinding: (repoPath: string, binding: IssueBinding) => Promise<void>;
+  createNativeIssue: (repoPath: string, input: NativeIssueInput) => Promise<Issue>;
+  updateNativeIssue: (repoPath: string, issueId: string, patch: Partial<Pick<Issue, 'title' | 'description' | 'state'>>) => Promise<void>;
+  setWorktreeIssueLink: (worktreePath: string, link: WorktreeIssueLink | null) => Promise<void>;
 }
 
 const STORE_PATH = 'autopilot-settings.json';
@@ -263,6 +283,11 @@ async function loadPersistedState(): Promise<PersistedState & { themeMode?: Them
     const sidebarNotesByWorktreePath = await store.get<Record<string, string>>('sidebarNotesByWorktreePath');
     const sidebarNotesMarkdown = await store.get<string>('sidebarNotesMarkdown');
     const keyboardShortcuts = await store.get<Partial<KeyboardShortcutMap>>('keyboardShortcuts');
+    const linearOAuthClientId = await store.get<string>('linearOAuthClientId');
+    const issueConnections = await store.get<IssueConnection[]>('issueConnections');
+    const issueBindingsByRepoPath = await store.get<Record<string, IssueBinding>>('issueBindingsByRepoPath');
+    const nativeIssuesByRepoPath = await store.get<Record<string, Issue[]>>('nativeIssuesByRepoPath');
+    const worktreeIssueLinks = await store.get<Record<string, WorktreeIssueLink>>('worktreeIssueLinks');
     const rawAddressed = await store.get<Record<string, string[]>>('addressedComments');
     let addressedComments: AddressedCommentsMap | undefined;
     if (rawAddressed) {
@@ -271,6 +296,19 @@ async function loadPersistedState(): Promise<PersistedState & { themeMode?: Them
         addressedComments[key] = new Set(arr);
       }
     }
+    const emptyIssueState: {
+      connections: IssueConnection[];
+      bindings: Record<string, IssueBinding>;
+      replacedIds: string[];
+    } = {
+      connections: [],
+      bindings: issueBindingsByRepoPath ?? {},
+      replacedIds: [],
+    };
+    const normalizedIssueState = (issueConnections ?? []).reduce(
+      (current, connection) => replaceIssueConnection(current.connections, current.bindings, connection),
+      emptyIssueState,
+    );
     return {
       repositoryPaths: paths || [],
       themeMode,
@@ -284,6 +322,11 @@ async function loadPersistedState(): Promise<PersistedState & { themeMode?: Them
       sidebarNotesByWorktreePath: sidebarNotesByWorktreePath || {},
       sidebarNotesMarkdown: sidebarNotesMarkdown || "",
       keyboardShortcuts,
+      linearOAuthClientId: linearOAuthClientId || LINEAR_OAUTH_CLIENT_ID,
+      issueConnections: normalizedIssueState.connections,
+      issueBindingsByRepoPath: normalizedIssueState.bindings,
+      nativeIssuesByRepoPath: nativeIssuesByRepoPath ?? {},
+      worktreeIssueLinks: worktreeIssueLinks ?? {},
     };
   } catch {
     return {
@@ -296,6 +339,11 @@ async function loadPersistedState(): Promise<PersistedState & { themeMode?: Them
       sidebarNotesByWorktreePath: {},
       sidebarNotesMarkdown: "",
       keyboardShortcuts: DEFAULT_KEYBOARD_SHORTCUTS,
+      linearOAuthClientId: LINEAR_OAUTH_CLIENT_ID,
+      issueConnections: [],
+      issueBindingsByRepoPath: {},
+      nativeIssuesByRepoPath: {},
+      worktreeIssueLinks: {},
     };
   }
 }
@@ -456,6 +504,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
   worktreeSetupByRepoPath: {},
   sidebarNotesByWorktreePath: {},
   keyboardShortcuts: DEFAULT_KEYBOARD_SHORTCUTS,
+  linearOAuthClientId: LINEAR_OAUTH_CLIENT_ID,
+  issueConnections: [],
+  issueBindingsByRepoPath: {},
+  nativeIssuesByRepoPath: {},
+  worktreeIssueLinks: {},
 
   initialize: async () => {
     if (get().isInitialized) return;
@@ -502,6 +555,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
 
     set({ keyboardShortcuts: mergeKeyboardShortcuts(persisted.keyboardShortcuts) });
+    set({
+      linearOAuthClientId: persisted.linearOAuthClientId || LINEAR_OAUTH_CLIENT_ID,
+      issueConnections: persisted.issueConnections ?? [],
+      issueBindingsByRepoPath: persisted.issueBindingsByRepoPath ?? {},
+      nativeIssuesByRepoPath: persisted.nativeIssuesByRepoPath ?? {},
+      worktreeIssueLinks: persisted.worktreeIssueLinks ?? {},
+    });
     
     const repoAvatarCache = persisted.repoAvatarCache || {};
     const reposNeedingAvatar: string[] = [];
@@ -1374,6 +1434,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
     await saveStoreValue('keyboardShortcuts', keyboardShortcuts);
   },
 
+  setLinearOAuthClientId: async (clientId: string) => {
+    const linearOAuthClientId = clientId.trim() || LINEAR_OAUTH_CLIENT_ID;
+    set({ linearOAuthClientId });
+    await saveStoreValue('linearOAuthClientId', linearOAuthClientId);
+  },
+
   toggleSettings: () => {
     set((state) => ({ settingsOpen: !state.settingsOpen }));
   },
@@ -1938,6 +2004,84 @@ export const useAppStore = create<AppStore>((set, get) => ({
       console.error('Failed to save sidebar notes:', message);
       toast.error('Failed to save sidebar notes');
     }
+  },
+
+  addIssueConnection: async (connection: IssueConnection) => {
+    const next = replaceIssueConnection(
+      get().issueConnections,
+      get().issueBindingsByRepoPath,
+      connection,
+    );
+    await Promise.allSettled(
+      next.replacedIds.map((connectionId) => invoke('disconnect_linear', { connectionId })),
+    );
+    set({
+      issueConnections: next.connections,
+      issueBindingsByRepoPath: next.bindings,
+    });
+    await Promise.all([
+      saveStoreValue('issueConnections', next.connections),
+      saveStoreValue('issueBindingsByRepoPath', next.bindings),
+    ]);
+  },
+
+  removeIssueConnection: async (connectionId: string) => {
+    const issueConnections = get().issueConnections.filter((connection) => connection.id !== connectionId);
+    const issueBindingsByRepoPath = Object.fromEntries(
+      Object.entries(get().issueBindingsByRepoPath).map(([repoPath, binding]) => [
+        repoPath,
+        binding.connectionId === connectionId ? NATIVE_ISSUE_BINDING : binding,
+      ]),
+    );
+    set({ issueConnections, issueBindingsByRepoPath });
+    await Promise.all([
+      saveStoreValue('issueConnections', issueConnections),
+      saveStoreValue('issueBindingsByRepoPath', issueBindingsByRepoPath),
+    ]);
+  },
+
+  setIssueBinding: async (repoPath: string, binding: IssueBinding) => {
+    const issueBindingsByRepoPath = { ...get().issueBindingsByRepoPath, [repoPath]: binding };
+    set({ issueBindingsByRepoPath });
+    await saveStoreValue('issueBindingsByRepoPath', issueBindingsByRepoPath);
+  },
+
+  createNativeIssue: async (repoPath: string, input: NativeIssueInput) => {
+    if (!input.title.trim()) throw new Error('Issue title is required');
+    const current = get().nativeIssuesByRepoPath[repoPath] ?? [];
+    const sequence = current.reduce((highest, issue) => {
+      const value = Number(issue.identifier.replace('LOCAL-', ''));
+      return Number.isFinite(value) ? Math.max(highest, value) : highest;
+    }, 0) + 1;
+    const issue = createNativeIssueModel(repoPath, sequence, input.title, input.description);
+    const nativeIssuesByRepoPath = {
+      ...get().nativeIssuesByRepoPath,
+      [repoPath]: [issue, ...current],
+    };
+    set({ nativeIssuesByRepoPath });
+    await saveStoreValue('nativeIssuesByRepoPath', nativeIssuesByRepoPath);
+    return issue;
+  },
+
+  updateNativeIssue: async (repoPath, issueId, patch) => {
+    const nativeIssuesByRepoPath = {
+      ...get().nativeIssuesByRepoPath,
+      [repoPath]: (get().nativeIssuesByRepoPath[repoPath] ?? []).map((issue) =>
+        issue.id === issueId
+          ? { ...issue, ...patch, updatedAt: new Date().toISOString() }
+          : issue,
+      ),
+    };
+    set({ nativeIssuesByRepoPath });
+    await saveStoreValue('nativeIssuesByRepoPath', nativeIssuesByRepoPath);
+  },
+
+  setWorktreeIssueLink: async (worktreePath, link) => {
+    const worktreeIssueLinks = { ...get().worktreeIssueLinks };
+    if (link) worktreeIssueLinks[worktreePath] = link;
+    else delete worktreeIssueLinks[worktreePath];
+    set({ worktreeIssueLinks });
+    await saveStoreValue('worktreeIssueLinks', worktreeIssueLinks);
   },
 
   flushSidebarNotesPersistence,

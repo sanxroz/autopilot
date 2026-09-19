@@ -9,6 +9,7 @@ import { ChecksTab } from "./ChecksTab";
 import { CommentsTab } from "./CommentsTab";
 import { GitTab } from "./GitTab";
 import { NotesTab } from "./NotesTab";
+import { IssuesTab } from "./IssuesTab";
 import type { RightPanelTabId } from "../RightPanelToolbar";
 interface RightPanelProps {
   worktreePath: string | null;
@@ -22,6 +23,7 @@ const MemoizedChecksTab = memo(ChecksTab);
 const MemoizedCommentsTab = memo(CommentsTab);
 const MemoizedGitTab = memo(GitTab);
 const MemoizedNotesTab = memo(NotesTab);
+const MemoizedIssuesTab = memo(IssuesTab);
 
 function PullRequestView({
   repoPath,
@@ -189,6 +191,17 @@ export function RightPanel({
             )}
           >
             <MemoizedNotesTab worktreePath={worktreePath} />
+          </div>
+        )}
+
+        {(displayedTab === "issues" || visitedTabs.has("issues")) && (
+          <div
+            className={cn(
+              "h-full overflow-hidden flex flex-col",
+              displayedTab !== "issues" && "hidden",
+            )}
+          >
+            <MemoizedIssuesTab repositoryPath={repoPath} worktreePath={worktreePath} />
           </div>
         )}
 

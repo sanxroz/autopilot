@@ -8,6 +8,7 @@ import {
   GitMerge,
   GitPullRequest,
   Loader,
+  ListTodo,
   NotepadText,
   AppWindow,
   type LucideIcon,
@@ -26,7 +27,7 @@ import {
 } from "./ui/dropdown-menu";
 import { Tooltip } from "./ui/tooltip";
 
-export type RightPanelTabId = "git" | "pr" | "notes";
+export type RightPanelTabId = "git" | "pr" | "issues" | "notes";
 
 interface RightPanelToolbarProps {
   worktreePath: string | null;
@@ -190,6 +191,7 @@ export function RightPanelToolbar({
     ...(prStatus
       ? [{ id: "pr" as const, label: "Pull request", icon: GitPullRequest }]
       : []),
+    { id: "issues", label: "Issues", icon: ListTodo },
     { id: "notes", label: "Notes", icon: NotepadText },
   ];
   const hasNotes = hasCurrentWorkNotes || personalNotes.trim().length > 0;

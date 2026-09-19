@@ -3,7 +3,7 @@
 mod commands;
 
 use commands::{
-    editor, git, github, github_checks, notes, process, settings_lock, terminal, watcher,
+    editor, git, github, github_checks, issues, notes, process, settings_lock, terminal, watcher,
 };
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -239,6 +239,13 @@ pub fn run() {
             github::merge_pr,
             github::get_assigned_issues,
             github::get_notifications,
+            issues::begin_linear_oauth,
+            issues::connect_linear_api_key,
+            issues::disconnect_linear,
+            issues::get_linear_connection_options,
+            issues::list_linear_issues,
+            issues::create_linear_issue,
+            issues::update_linear_issue,
             notes::has_autopilot_context,
             notes::read_autopilot_context,
             notes::write_autopilot_context,
